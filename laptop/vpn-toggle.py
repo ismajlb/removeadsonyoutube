@@ -4,12 +4,15 @@
 #  - server list: profiles on the MikroTik + every WireGuard .conf in ~/Documents/mikrotik
 #    (a new server is imported automatically when you pick it)
 #  - Delete: removes the profile from the MikroTik and moves the .conf to ~/Documents/mikrotik/removed
-import gi, os, re, shutil, subprocess, threading, json, urllib.request
+import gi, os, re, shutil, subprocess, threading, time, json, urllib.request
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk, GLib
 
 ROUTER = os.environ.get("VPN_ROUTER", "admin@192.168.88.1")
-SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", ROUTER]
+SSH_BASE = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5"]
+# One shared SSH connection (ControlMaster), opened once and kept for 10 minutes.
+# add-vpn-profile.sh uses the same socket when the app has it open.
+MUX = ["-o", "ControlPath=" + os.path.expanduser("~/.ssh/cm-vpntoggle-%C")]
 CONF_DIR = os.path.expanduser("~/Documents/mikrotik")
 REMOVED_DIR = os.path.join(CONF_DIR, "removed")
 ADD_SCRIPT = os.path.expanduser("~/.local/bin/add-vpn-profile.sh")
@@ -17,6 +20,8 @@ DESKTOP = os.path.expanduser("~/.local/share/applications/vpn-toggle.desktop")
 ICON_ON = os.path.expanduser("~/.local/share/icons/vpn-on.svg")
 ICON_OFF = os.path.expanduser("~/.local/share/icons/vpn-off.svg")
 AUTO_REFRESH = 15   # seconds; 0 = manual refresh only
+IP_MAX_AGE = 60     # seconds; the public IP is re-read after every action, otherwise at most this often
+HANDSHAKE_WAIT = 8  # seconds to wait for the new tunnel after a switch
 
 # One SSH call returns: profiles (P:), peer public keys (K:), the active profile (A:)
 # and the state of the "VPN" rule (R:true = disabled, R:false = enabled)
@@ -103,12 +108,85 @@ def set_dock_icon(on):
         pass
 
 
+_mux_lock = threading.Lock()
+_mux_ok = True      # set to False if the router refuses the shared connection
+QUIET = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def ensure_master():
+    """Start the shared SSH connection if it is not running."""
+    with _mux_lock:
+        try:
+            if subprocess.run(SSH_BASE + MUX + ["-O", "check", ROUTER], timeout=5, **QUIET).returncode == 0:
+                return
+            # -N -f: log in, then keep the connection in the background.
+            # All its output goes to /dev/null, so no later call waits on its pipes.
+            subprocess.run(SSH_BASE + MUX + ["-o", "ControlMaster=yes", "-o", "ControlPersist=600",
+                                             "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2",
+                                             "-N", "-f", ROUTER], timeout=15, **QUIET)
+        except Exception:
+            pass
+
+
+def _run(opts, cmd):
+    r = subprocess.run(SSH_BASE + opts + [ROUTER, cmd], stdin=subprocess.DEVNULL,
+                       capture_output=True, text=True, timeout=25)
+    return r.returncode, r.stdout.strip()
+
+
 def ssh(cmd):
+    global _mux_ok
     try:
-        r = subprocess.run(SSH + [cmd], capture_output=True, text=True, timeout=25)
-        return r.returncode, r.stdout.strip()
+        if _mux_ok:
+            ensure_master()
+            # ControlMaster=no: use the shared connection if it is there, otherwise connect directly
+            code, out = _run(MUX + ["-o", "ControlMaster=no"], cmd)
+            if code != 255:
+                return code, out
+        code, out = _run(["-o", "ControlPath=none"], cmd)    # plain SSH
+        if code == 0 and _mux_ok:
+            _mux_ok = False             # plain works but the shared one did not: plain SSH from now on
+            subprocess.run(SSH_BASE + MUX + ["-O", "exit", ROUTER], timeout=5, **QUIET)
+        return code, out
     except Exception as e:
         return 1, str(e)
+
+
+def fetch_ip():
+    try:
+        with urllib.request.urlopen("https://ipinfo.io/json", timeout=6) as r:
+            d = json.load(r)
+        return f"Public IP: {d.get('ip')} · {d.get('country')}"
+    except Exception:
+        return "Public IP: could not be read"
+
+
+def handshake_age(text):
+    """RouterOS last-handshake ('00:00:04', '4s', '1m3s') -> seconds; None if there was none."""
+    text = text.strip()
+    m = re.fullmatch(r"(?:(\d+)d)?\s*(\d+):(\d+):(\d+)", text)
+    if m:
+        d, h, mi, se = (int(x or 0) for x in m.groups())
+        return ((d * 24 + h) * 60 + mi) * 60 + se
+    parts = re.findall(r"(\d+)([wdhms])", text)
+    if not parts:
+        return None
+    mult = {"w": 604800, "d": 86400, "h": 3600, "m": 60, "s": 1}
+    return sum(int(n) * mult[u] for n, u in parts)
+
+
+def wait_handshake(prof, on_tick=None):
+    """Poll the router until the new tunnel has a fresh handshake (or HANDSHAKE_WAIT runs out)."""
+    end = time.monotonic() + HANDSHAKE_WAIT
+    while time.monotonic() < end:
+        code, out = ssh(f':put [/interface wireguard peers get [find interface={prof}] last-handshake]')
+        age = handshake_age(out) if code == 0 else None
+        if age is not None and age <= 15:
+            return True
+        if on_tick:
+            on_tick()
+        time.sleep(0.5)
+    return False
 
 
 def run_add(conf, code):
@@ -128,6 +206,7 @@ class App(Gtk.Application):
         self.entries = []       # [{label, profile (or None), conf (or None), code}]
         self.active = "off"
         self.confirm_delete = False
+        self.ip_time = -IP_MAX_AGE  # when the public IP was last read (time.monotonic)
 
     def do_activate(self):
         if self.win:            # single instance
@@ -162,7 +241,7 @@ class App(Gtk.Application):
 
         brow = Gtk.Box(spacing=8, homogeneous=True)
         self.btn = Gtk.Button(label="Refresh")
-        self.btn.connect("clicked", lambda *_: self.refresh())
+        self.btn.connect("clicked", lambda *_: self.refresh(force_ip=True))
         self.del_btn = Gtk.Button(label="Delete")
         self.del_btn.connect("clicked", self.on_delete)
         self.dir_btn = Gtk.Button(label="Folder")
@@ -175,7 +254,7 @@ class App(Gtk.Application):
         self.win.set_child(box)
         self.win.present()
 
-        self.refresh()
+        self.refresh(force_ip=True)
         if AUTO_REFRESH > 0:
             GLib.timeout_add_seconds(AUTO_REFRESH, self.auto_refresh)
 
@@ -212,6 +291,9 @@ class App(Gtk.Application):
             self.connect_entry(e)
         else:
             self.run_job(lambda: ssh("/system script run vpn-off"), "Turning VPN off...")
+        self.sw.handler_block(self.sw_handler)
+        self.sw.set_active(state)   # show the new position right away; the router confirms it after
+        self.sw.handler_unblock(self.sw_handler)
         return True
 
     def on_select(self, dd, _pspec):
@@ -232,7 +314,15 @@ class App(Gtk.Application):
                 if not ok:
                     return "error", f"⚠️ Import failed: {msg}"
                 prof = "proton-" + e["code"]
-            ssh(f':global vpnProfile "{prof}"; /system script run vpn-switch')
+            code, _ = ssh(f':global vpnProfile "{prof}"; /system script run vpn-switch')
+            if code != 0:
+                return "error", f"⚠️ Could not switch to {e['label']}."
+            dots = [0]
+            def tick():
+                dots[0] += 1
+                GLib.idle_add(self.status.set_text, f"Connecting to {e['label']}, waiting for the tunnel" + "." * (dots[0] % 4))
+            if not wait_handshake(prof, tick):
+                return "error", f"⚠️ No handshake from {e['label']} yet: the server may be down or slow. Try another one."
             return None, None
         self.run_job(job, f"Connecting to {e['label']}...")
 
@@ -269,31 +359,32 @@ class App(Gtk.Application):
         def work():
             kind, text = job() or (None, None)
             self.pending = (kind, text)
-            GLib.timeout_add(1500, self.refresh_now)
+            GLib.idle_add(self.refresh_now, True)      # no fixed wait: refresh as soon as the job is done
         self.pending = (None, None)
         threading.Thread(target=work, daemon=True).start()
 
     # ---------- reading the state ----------
-    def refresh(self):
+    def refresh(self, force_ip=False):
         if self.busy:
             return False
         self.set_busy(True, "Checking...")
-        return self.refresh_now()
+        return self.refresh_now(force_ip)
 
-    def refresh_now(self):
-        threading.Thread(target=self.do_refresh, daemon=True).start()
+    def refresh_now(self, force_ip=False):
+        threading.Thread(target=self.do_refresh, args=(force_ip,), daemon=True).start()
         return False
 
-    def do_refresh(self):
+    def do_refresh(self, force_ip):
+        # The router and the public IP are read in parallel; the IP only when it can have changed.
+        ip_box, t = {}, None
+        if force_ip or time.monotonic() - self.ip_time > IP_MAX_AGE:
+            t = threading.Thread(target=lambda: ip_box.update(v=fetch_ip()), daemon=True)
+            t.start()
         code, out = ssh(STATUS_CMD)
         confs = scan_confs()
-        try:
-            with urllib.request.urlopen("https://ipinfo.io/json", timeout=6) as r:
-                d = json.load(r)
-            ipinfo = f"Public IP: {d.get('ip')} · {d.get('country')}"
-        except Exception:
-            ipinfo = "Public IP: could not be read"
-        GLib.idle_add(self.apply, code, out, confs, ipinfo)
+        if t:
+            t.join(7)
+        GLib.idle_add(self.apply, code, out, confs, ip_box.get("v"))
 
     def build_entries(self, profiles, keys, confs):
         entries, used = [], set()
@@ -365,7 +456,9 @@ class App(Gtk.Application):
         self.set_busy(False, text)
         self.sw.set_sensitive(ok and len(self.entries) > 0)
         self.dd.set_sensitive(ok and len(self.entries) > 0)
-        self.ip.set_text(ipinfo)
+        if ipinfo is not None:
+            self.ip.set_text(ipinfo)
+            self.ip_time = time.monotonic()
         return False
 
 
