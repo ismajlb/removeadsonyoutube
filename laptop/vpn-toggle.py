@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-# VPN Toggle per MikroTik (Proton)
-#  - switch ON/OFF
-#  - lista e serverave: profilet ne MikroTik + cdo wg-*.conf ne ~/Documents/mikrotik
-#    (nje server i ri importohet automatikisht kur e zgjedh)
-#  - Fshi: heq profilin nga MikroTik-u dhe e con .conf-in te ~/Documents/mikrotik/removed
+# VPN Toggle for MikroTik (Proton)
+#  - ON/OFF switch
+#  - server list: profiles on the MikroTik + every WireGuard .conf in ~/Documents/mikrotik
+#    (a new server is imported automatically when you pick it)
+#  - Delete: removes the profile from the MikroTik and moves the .conf to ~/Documents/mikrotik/removed
 import gi, os, re, shutil, subprocess, threading, json, urllib.request
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk, GLib
@@ -16,10 +16,10 @@ ADD_SCRIPT = os.path.expanduser("~/.local/bin/add-vpn-profile.sh")
 DESKTOP = os.path.expanduser("~/.local/share/applications/vpn-toggle.desktop")
 ICON_ON = os.path.expanduser("~/.local/share/icons/vpn-on.svg")
 ICON_OFF = os.path.expanduser("~/.local/share/icons/vpn-off.svg")
-AUTO_REFRESH = 15   # sekonda; 0 = vetem rifreskim manual
+AUTO_REFRESH = 15   # seconds; 0 = manual refresh only
 
-# Nje thirrje SSH kthen: profilet (P:), public key-t e peer-ave (K:), profilin aktiv (A:)
-# dhe gjendjen e rregullit "VPN" (R:true = i fikur, R:false = i ndezur)
+# One SSH call returns: profiles (P:), peer public keys (K:), the active profile (A:)
+# and the state of the "VPN" rule (R:true = disabled, R:false = enabled)
 STATUS_CMD = (
     ':foreach i in=[/interface wireguard find where name~"^proton-"] do={'
     ':put ("P:" . [/interface wireguard get $i name])}; '
@@ -31,15 +31,18 @@ STATUS_CMD = (
     ':put ("R:" . [/routing rule get [find comment="VPN"] disabled])'
 )
 
-NAMES = {"al": "Shqipëri", "uk": "Angli", "gb": "Angli", "de": "Gjermani", "nl": "Holandë",
-         "ch": "Zvicër", "fr": "Francë", "it": "Itali", "us": "SHBA", "at": "Austri",
-         "se": "Suedi", "ro": "Rumani", "gr": "Greqi", "mk": "Maqedoni", "rs": "Serbi",
-         "es": "Spanjë", "pl": "Poloni", "cz": "Çeki", "hu": "Hungari", "bg": "Bullgari"}
+NAMES = {"al": "Albania", "uk": "UK", "gb": "UK", "de": "Germany", "nl": "Netherlands",
+         "ch": "Switzerland", "fr": "France", "it": "Italy", "us": "USA", "at": "Austria",
+         "se": "Sweden", "ro": "Romania", "gr": "Greece", "mk": "North Macedonia", "rs": "Serbia",
+         "es": "Spain", "pl": "Poland", "cz": "Czechia", "hu": "Hungary", "bg": "Bulgaria",
+         "af": "Afghanistan", "ca": "Canada", "jp": "Japan", "au": "Australia", "be": "Belgium",
+         "dk": "Denmark", "no": "Norway", "fi": "Finland", "ie": "Ireland", "pt": "Portugal",
+         "hr": "Croatia", "si": "Slovenia", "tr": "Turkey", "il": "Israel", "sg": "Singapore"}
 
 
 def code_from_filename(fn):
     """wg-AL-12.conf -> al-12 ; Proton_..._Qyteti-AL-25.conf -> al-25 ; wg-CH.conf -> ch
-    (i njejti rregull si vpn-import.sh)"""
+    (same rule as vpn-import.sh)"""
     if not fn.lower().endswith(".conf"):
         return None
     n = re.sub(r" \(\d+\)$", "", fn[:-5])
@@ -70,7 +73,7 @@ def read_conf(path):
 
 
 def scan_confs():
-    """Te gjithe wg-*.conf ne ~/Documents/mikrotik -> {public_key: {path, code}}"""
+    """Every WireGuard .conf in ~/Documents/mikrotik -> {public_key: {path, code}}"""
     out = {}
     try:
         names = sorted(os.listdir(CONF_DIR))
@@ -122,12 +125,12 @@ class App(Gtk.Application):
         super().__init__(application_id="com.mali.vpntoggle")
         self.win = None
         self.busy = False
-        self.entries = []       # [{label, profile (ose None), conf (ose None), code}]
+        self.entries = []       # [{label, profile (or None), conf (or None), code}]
         self.active = "off"
         self.confirm_delete = False
 
     def do_activate(self):
-        if self.win:            # nje instance e vetme
+        if self.win:            # single instance
             self.win.present()
             return
 
@@ -147,22 +150,22 @@ class App(Gtk.Application):
         row.append(self.sw)
 
         crow = Gtk.Box(spacing=12)
-        crow.append(Gtk.Label(label="Serveri", xalign=0, hexpand=True))
+        crow.append(Gtk.Label(label="Server", xalign=0, hexpand=True))
         self.model = Gtk.StringList()
         self.dd = Gtk.DropDown(model=self.model)
         self.dd_handler = self.dd.connect("notify::selected", self.on_select)
         crow.append(self.dd)
 
-        self.status = Gtk.Label(label="Duke kontrolluar...", xalign=0, wrap=True)
+        self.status = Gtk.Label(label="Checking...", xalign=0, wrap=True)
         self.ip = Gtk.Label(label="", xalign=0)
         self.ip.add_css_class("dim-label")
 
         brow = Gtk.Box(spacing=8, homogeneous=True)
-        self.btn = Gtk.Button(label="Rifresko")
+        self.btn = Gtk.Button(label="Refresh")
         self.btn.connect("clicked", lambda *_: self.refresh())
-        self.del_btn = Gtk.Button(label="Fshi")
+        self.del_btn = Gtk.Button(label="Delete")
         self.del_btn.connect("clicked", self.on_delete)
-        self.dir_btn = Gtk.Button(label="Folderi")
+        self.dir_btn = Gtk.Button(label="Folder")
         self.dir_btn.connect("clicked", lambda *_: subprocess.Popen(["xdg-open", CONF_DIR]))
         for b in (self.btn, self.del_btn, self.dir_btn):
             brow.append(b)
@@ -176,7 +179,7 @@ class App(Gtk.Application):
         if AUTO_REFRESH > 0:
             GLib.timeout_add_seconds(AUTO_REFRESH, self.auto_refresh)
 
-    # ---------- ndihmese ----------
+    # ---------- helpers ----------
     def selected(self):
         i = self.dd.get_selected()
         return self.entries[i] if 0 <= i < len(self.entries) else None
@@ -195,10 +198,10 @@ class App(Gtk.Application):
 
     def reset_delete(self):
         self.confirm_delete = False
-        self.del_btn.set_label("Fshi")
+        self.del_btn.set_label("Delete")
         return False
 
-    # ---------- veprimet e perdoruesit ----------
+    # ---------- user actions ----------
     def on_toggle(self, sw, state):
         if self.busy:
             return True
@@ -208,12 +211,12 @@ class App(Gtk.Application):
         if state:
             self.connect_entry(e)
         else:
-            self.run_job(lambda: ssh("/system script run vpn-off"), "Duke fikur VPN-in...")
+            self.run_job(lambda: ssh("/system script run vpn-off"), "Turning VPN off...")
         return True
 
     def on_select(self, dd, _pspec):
-        # Me VPN te ndezur: kalon menjehere te serveri i zgjedhur (e importon nese eshte i ri).
-        # Me VPN te fikur: vetem zgjedh; lidhja behet kur ndez switch-in.
+        # VPN on: switch to the selected server right away (import it first if it is new).
+        # VPN off: only select it; it connects when you turn the switch on.
         self.reset_delete()
         if self.busy or self.active == "off":
             return
@@ -224,26 +227,26 @@ class App(Gtk.Application):
     def connect_entry(self, e):
         def job():
             prof = e["profile"]
-            if prof is None:                      # server i ri nga folderi: importoje
+            if prof is None:                      # new server from the folder: import it
                 ok, msg = run_add(e["conf"], e["code"])
                 if not ok:
-                    return "error", f"⚠️ Importi dështoi: {msg}"
+                    return "error", f"⚠️ Import failed: {msg}"
                 prof = "proton-" + e["code"]
             ssh(f':global vpnProfile "{prof}"; /system script run vpn-switch')
             return None, None
-        self.run_job(job, f"Duke u lidhur me {e['label']}...")
+        self.run_job(job, f"Connecting to {e['label']}...")
 
     def on_delete(self, _btn):
         e = self.selected()
         if not e or self.busy:
             return
         if e["profile"] and e["profile"] == self.active:
-            self.status.set_text("⚠️ Ky është serveri aktiv. Kalo te një tjetër ose fik VPN-in, pastaj fshije.")
+            self.status.set_text("⚠️ This is the active server. Switch to another one or turn the VPN off, then delete it.")
             return
-        if not self.confirm_delete:               # klikimi i pare: kerko konfirmim
+        if not self.confirm_delete:               # first click: ask for confirmation
             self.confirm_delete = True
-            self.del_btn.set_label("Konfirmo")
-            self.status.set_text(f"Kliko 'Konfirmo' për të fshirë {e['label']}.")
+            self.del_btn.set_label("Confirm")
+            self.status.set_text(f"Click 'Confirm' to delete {e['label']}.")
             GLib.timeout_add_seconds(5, self.reset_delete)
             return
         self.reset_delete()
@@ -258,8 +261,8 @@ class App(Gtk.Application):
             if e["conf"]:
                 os.makedirs(REMOVED_DIR, exist_ok=True)
                 shutil.move(e["conf"], os.path.join(REMOVED_DIR, os.path.basename(e["conf"])))
-            return "info", f"🗑 {e['label']} u fshi. Mos harro ta fshish edhe te Proton-i."
-        self.run_job(job, f"Duke fshirë {e['label']}...")
+            return "info", f"🗑 {e['label']} deleted. Remember to revoke it in your Proton account too."
+        self.run_job(job, f"Deleting {e['label']}...")
 
     def run_job(self, job, msg):
         self.set_busy(True, msg)
@@ -270,11 +273,11 @@ class App(Gtk.Application):
         self.pending = (None, None)
         threading.Thread(target=work, daemon=True).start()
 
-    # ---------- leximi i gjendjes ----------
+    # ---------- reading the state ----------
     def refresh(self):
         if self.busy:
             return False
-        self.set_busy(True, "Duke kontrolluar...")
+        self.set_busy(True, "Checking...")
         return self.refresh_now()
 
     def refresh_now(self):
@@ -287,9 +290,9 @@ class App(Gtk.Application):
         try:
             with urllib.request.urlopen("https://ipinfo.io/json", timeout=6) as r:
                 d = json.load(r)
-            ipinfo = f"IP publike: {d.get('ip')} · {d.get('country')}"
+            ipinfo = f"Public IP: {d.get('ip')} · {d.get('country')}"
         except Exception:
-            ipinfo = "IP publike: s'u lexua"
+            ipinfo = "Public IP: could not be read"
         GLib.idle_add(self.apply, code, out, confs, ipinfo)
 
     def build_entries(self, profiles, keys, confs):
@@ -301,9 +304,9 @@ class App(Gtk.Application):
             code = c["code"] if c else p.removeprefix("proton-")
             entries.append({"label": label_for_code(code), "profile": p,
                             "conf": c["path"] if c else None, "code": code})
-        for k, c in confs.items():                  # .conf ne folder qe s'jane ne MikroTik
+        for k, c in confs.items():                  # .conf files in the folder that are not on the MikroTik
             if k not in used:
-                entries.append({"label": label_for_code(c["code"]) + " · i ri", "profile": None,
+                entries.append({"label": label_for_code(c["code"]) + " · new", "profile": None,
                                 "conf": c["path"], "code": c["code"]})
         entries.sort(key=lambda e: e["label"])
         return entries
@@ -313,7 +316,7 @@ class App(Gtk.Application):
         profiles = [l[2:] for l in lines if l.startswith("P:")]
         keys = dict(l[2:].split(" ", 1) for l in lines if l.startswith("K:") and " " in l)
         active = next((l[2:] for l in lines if l.startswith("A:")), None)
-        rule = next((l[2:] for l in lines if l.startswith("R:")), None)   # "true" = rregulli i fikur
+        rule = next((l[2:] for l in lines if l.startswith("R:")), None)   # "true" = rule disabled
         ok = code == 0 and active is not None
 
         self.sw.handler_block(self.sw_handler)
@@ -330,10 +333,10 @@ class App(Gtk.Application):
             on = active != "off" and rule_on
             self.active = active if on else "off"
             sel = next((i for i, e in enumerate(entries) if e["profile"] == active), None) if active != "off" else None
-            if sel is None and prev:                # mbaj zgjedhjen e meparshme
+            if sel is None and prev:                # keep the previous selection
                 sel = next((i for i, e in enumerate(entries) if e["conf"] == prev["conf"] and e["code"] == prev["code"]), None)
             if sel is None and not (0 <= self.dd.get_selected() < len(entries)):
-                sel = 0 if entries else None       # zgjedhja e meparshme u fshi: merr te parin
+                sel = 0 if entries else None       # previous selection was deleted: take the first
             if sel is not None:
                 self.dd.set_selected(sel)
             self.sw.set_active(on)
@@ -341,13 +344,13 @@ class App(Gtk.Application):
 
             label = next((e["label"] for e in entries if e["profile"] == active), active)
             if on:
-                text = f"🟢 VPN ndezur · {label}"
+                text = f"🟢 VPN on · {label}"
             elif active == "off" and rule == "false":
-                text = "⚠️ Kill switch aktiv pa profil: LAN-i pa internet. Ndize VPN-in."
+                text = "⚠️ Kill switch active without a profile: the LAN has no internet. Turn the VPN on."
             elif active != "off":
-                text = f"⚠️ {label} aktiv, por rregulli VPN është fikur: trafiku del pa VPN."
+                text = f"⚠️ {label} is up, but the VPN rule is disabled: traffic leaves without the VPN."
             else:
-                text = "🔴 VPN fikur"
+                text = "🔴 VPN off"
             kind, msg = getattr(self, "pending", (None, None))
             if msg:
                 text = msg + "\n" + text
@@ -355,7 +358,7 @@ class App(Gtk.Application):
             set_dock_icon(on)
         else:
             self.sw.set_active(self.sw.get_state())
-            text = "⚠️ S'lidhem me MikroTik-un (SSH key?)"
+            text = "⚠️ Cannot reach the MikroTik (SSH key?)"
         self.dd.handler_unblock(self.dd_handler)
         self.sw.handler_unblock(self.sw_handler)
 

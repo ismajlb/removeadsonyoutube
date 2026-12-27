@@ -2,7 +2,9 @@
 
 Route a whole home LAN through **Proton VPN (WireGuard)** on a **MikroTik** router, and control it from an Ubuntu desktop with a one-click switch.
 
-> 🇦🇱 Udhëzuesi i plotë teknik në shqip (diagrame, testet, troubleshooting): [`docs/Proton-VPN-MikroTik-Guide.pdf`](docs/Proton-VPN-MikroTik-Guide.pdf)
+> Full technical guide (diagrams, design decisions, tests, troubleshooting): [`docs/Proton-VPN-MikroTik-Guide.pdf`](docs/Proton-VPN-MikroTik-Guide.pdf)
+
+> **About the name:** YouTube shows no ads in Albania, so with an Albanian Proton server the whole LAN gets ad-free YouTube. That comes from the server's country, not from this project; the router adlist blocks regular ad domains but not YouTube's own ads.
 
 ## Features
 

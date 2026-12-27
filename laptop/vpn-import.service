@@ -1,5 +1,5 @@
 [Unit]
-Description=VPN Toggle: importo konfigurimet WireGuard nga ~/Downloads
+Description=VPN Toggle: import WireGuard configs from ~/Downloads
 
 [Service]
 Type=oneshot
