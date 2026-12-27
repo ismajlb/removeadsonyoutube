@@ -19,6 +19,7 @@ Route a whole home LAN through **Proton VPN (WireGuard)** on a **MikroTik** rout
 - **VPN Toggle** app: ON/OFF switch, server dropdown, public IP, dock icon turns green/red
 - Lists every profile on the router **and** every WireGuard `.conf` in `~/Documents/mikrotik`; picking a new one imports it and connects
 - **Delete** button (with confirmation) removes the profile from the router
+- Fast: one shared SSH connection to the router (ControlMaster), shows "VPN on" as soon as the new tunnel has a handshake, and warns if a server does not answer
 - **Auto-import**: download a WireGuard config from Proton and it is moved out of `~/Downloads`, locked down (`chmod 600`) and added to the router automatically (systemd user path unit)
 
 ## Layout
