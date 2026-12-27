@@ -7,6 +7,8 @@
 #  - Delete: removes the selected server from the MikroTik and moves its .conf to
 #    ~/Documents/mikrotik/removed (not possible for the connected server)
 import gi, os, re, shutil, subprocess, threading, time, json, urllib.request
+# GTK 4's GPU renderer loads the graphics drivers (about 60 MB more RAM); this small window does not need it
+os.environ.setdefault("GSK_RENDERER", "cairo")
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk, GLib
 
