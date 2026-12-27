@@ -2,7 +2,7 @@
 
 Route a whole home LAN through **Proton VPN (WireGuard)** on a **MikroTik** router, and control it from an Ubuntu desktop with a one-click switch.
 
-> Full guide with diagrams (quick start, how it works, everyday use, troubleshooting): [`docs/Proton-VPN-MikroTik-Guide.pdf`](docs/Proton-VPN-MikroTik-Guide.pdf)
+> **Full guide with diagrams** (quick start, how it works, everyday use, troubleshooting): [`docs/GUIDE.md`](docs/GUIDE.md)
 
 > **About the name:** YouTube shows no ads in Albania, so with an Albanian Proton server the whole LAN gets ad-free YouTube. That comes from the server's country, not from this project; the router adlist blocks regular ad domains but not YouTube's own ads.
 
@@ -16,10 +16,11 @@ Route a whole home LAN through **Proton VPN (WireGuard)** on a **MikroTik** rout
 - **One profile per server** (`proton-al-40`, `proton-de-253`, …) with `vpn-switch`, `vpn-on`, `vpn-off` scripts
 
 **Desktop (Ubuntu, GTK 4)**
-- **VPN Toggle** app: ON/OFF switch, server dropdown, public IP, dock icon turns green/red
-- Lists every profile on the router **and** every WireGuard `.conf` in `~/Documents/mikrotik`; picking a new one imports it and connects
-- **Delete** button (with confirmation) removes the profile from the router
+- **VPN Toggle** app: ON/OFF switch, server list, **Connect** and **Delete** buttons, public IP, dock icon turns green/red
+- Lists every profile on the router **and** every WireGuard `.conf` in `~/Documents/mikrotik`
+- Selecting a server changes nothing; **Connect** connects to it (importing it first if it is new), **Delete** removes it (with confirmation; not the connected one)
 - Fast: one shared SSH connection to the router (ControlMaster), shows "VPN on" as soon as the new tunnel has a handshake, and warns if a server does not answer
+- Light: drawn without the GPU (GTK `cairo` renderer), about 80 MB RAM
 - **Auto-import**: download a WireGuard config from Proton and it is moved out of `~/Downloads`, locked down (`chmod 600`) and added to the router automatically (systemd user path unit)
 
 ## Layout
@@ -36,7 +37,9 @@ laptop/
   vpn-import.path/.service  systemd user units that trigger the import
   vpn-on.svg, vpn-off.svg dock icons
 docs/
-  Proton-VPN-MikroTik-Guide.pdf
+  GUIDE.md                the full guide
+  img/fig1–5.svg          its diagrams
+TESTING.md                what has been tested on real hardware
 ```
 
 ## Requirements
@@ -69,7 +72,7 @@ Different router address or user? `export VPN_ROUTER=user@ip` before running the
 
 ## Usage
 
-- Open **VPN Toggle**, pick a server, flip the switch.
+- Open **VPN Toggle**, select a server, click **Connect** (or flip the switch).
 - From a terminal:
   ```bash
   ssh admin@192.168.88.1 ':global vpnProfile "proton-al-40"; /system script run vpn-switch'

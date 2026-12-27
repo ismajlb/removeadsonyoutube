@@ -1,0 +1,41 @@
+<svg width="760" height="400" viewBox="0 0 760 400" xmlns="http://www.w3.org/2000/svg" font-family="DejaVu Sans, Arial, Helvetica, sans-serif">
+  <defs><marker id="a2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#475569"/></marker></defs>
+  <rect width="760" height="400" fill="#fafafa" rx="10"/>
+  <rect x="270" y="14" width="220" height="40" rx="8" fill="#1e293b"/>
+  <text x="380" y="39" text-anchor="middle" fill="#fff" font-size="11" font-weight="bold">Packet from a LAN device</text>
+  <line x1="380" y1="54" x2="380" y2="78" stroke="#475569" stroke-width="2" marker-end="url(#a2)"/>
+  <polygon points="380,80 520,118 380,156 240,118" fill="#fff" stroke="#0284c7" stroke-width="2"/>
+  <text x="380" y="112" text-anchor="middle" font-size="10" font-weight="bold" fill="#075985">Rule 0 "Local LAN"</text>
+  <text x="380" y="128" text-anchor="middle" font-size="9.5">dst ∈ 192.168.0.0/16 ?</text>
+  <line x1="520" y1="118" x2="580" y2="118" stroke="#475569" stroke-width="2" marker-end="url(#a2)"/>
+  <text x="540" y="110" font-size="9" fill="#16a34a" font-weight="bold">yes</text>
+  <rect x="582" y="94" width="168" height="48" rx="8" fill="#ecfdf5" stroke="#22c55e"/>
+  <text x="666" y="114" text-anchor="middle" font-size="9.8" font-weight="bold">table main</text>
+  <text x="666" y="130" text-anchor="middle" font-size="9">LAN / ISP router, no VPN</text>
+  <line x1="380" y1="156" x2="380" y2="182" stroke="#475569" stroke-width="2" marker-end="url(#a2)"/>
+  <text x="388" y="172" font-size="9" fill="#dc2626" font-weight="bold">no</text>
+  <polygon points="380,184 520,222 380,260 240,222" fill="#fff" stroke="#7c3aed" stroke-width="2"/>
+  <text x="380" y="216" text-anchor="middle" font-size="10" font-weight="bold" fill="#5b21b6">Rule 1 "VPN" enabled?</text>
+  <text x="380" y="232" text-anchor="middle" font-size="9.5">src ∈ 192.168.88.0/24</text>
+  <line x1="240" y1="222" x2="180" y2="222" stroke="#475569" stroke-width="2" marker-end="url(#a2)"/>
+  <text x="196" y="214" font-size="9" fill="#dc2626" font-weight="bold">no (VPN OFF)</text>
+  <rect x="10" y="198" width="168" height="48" rx="8" fill="#fff7ed" stroke="#fb923c"/>
+  <text x="94" y="218" text-anchor="middle" font-size="9.8" font-weight="bold">table main</text>
+  <text x="94" y="234" text-anchor="middle" font-size="9">leaves directly via the ISP</text>
+  <line x1="380" y1="260" x2="380" y2="286" stroke="#475569" stroke-width="2" marker-end="url(#a2)"/>
+  <text x="388" y="276" font-size="9" fill="#16a34a" font-weight="bold">yes (VPN ON)</text>
+  <polygon points="380,288 540,326 380,364 220,326" fill="#fff" stroke="#7c3aed" stroke-width="2"/>
+  <text x="380" y="318" text-anchor="middle" font-size="10" font-weight="bold" fill="#5b21b6">table proton (lookup-only)</text>
+  <text x="380" y="334" text-anchor="middle" font-size="9.5">route 0.0.0.0/0 → active profile?</text>
+  <line x1="540" y1="326" x2="580" y2="326" stroke="#475569" stroke-width="2" marker-end="url(#a2)"/>
+  <text x="548" y="318" font-size="9" fill="#16a34a" font-weight="bold">yes</text>
+  <rect x="582" y="302" width="168" height="48" rx="8" fill="#ede9fe" stroke="#7c3aed"/>
+  <text x="666" y="322" text-anchor="middle" font-size="9.8" font-weight="bold">tunnel → Proton</text>
+  <text x="666" y="338" text-anchor="middle" font-size="9">exits with the server's country IP</text>
+  <line x1="220" y1="326" x2="180" y2="326" stroke="#475569" stroke-width="2" marker-end="url(#a2)"/>
+  <text x="186" y="318" font-size="9" fill="#dc2626" font-weight="bold">no</text>
+  <rect x="10" y="302" width="168" height="48" rx="8" fill="#fef2f2" stroke="#ef4444" stroke-width="2"/>
+  <text x="94" y="322" text-anchor="middle" font-size="9.8" font-weight="bold" fill="#b91c1c">KILL SWITCH</text>
+  <text x="94" y="338" text-anchor="middle" font-size="9">unreachable, no leak</text>
+  <text x="380" y="390" text-anchor="middle" font-size="9" fill="#6b7280">Rules are read top to bottom; the first match decides.</text>
+</svg>

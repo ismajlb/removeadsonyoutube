@@ -18,6 +18,8 @@ Real hardware: MikroTik cAP ax, RouterOS 7.19.4, Ubuntu (GNOME) laptop.
 | VPN Toggle: shared SSH connection | ✅ | Measured `:put ok`: 0.019 s through the shared connection vs 0.114 s plain SSH |
 | VPN Toggle: fallback to plain SSH if the router refuses the shared connection | 🧪 | Simulated refusal |
 | VPN Toggle: handshake polling after a switch, fewer public-IP checks | 🧪 | Simulated slow router: refresh ~1.2 s → ~0.1 s; status turns green only after the new handshake; "no handshake" warning after 8 s |
+| VPN Toggle: select, Connect and Delete as separate actions | 🧪 | Simulated: deleting a server while connected to another one, Connect to a new (· new) server, Delete greyed out for the connected server. |
+| VPN Toggle: `cairo` renderer | ✅ | Measured on the laptop: 137 MB RSS with the default GPU renderer, 79 MB with `cairo` (PSS before: 50 MB) |
 | VPN Toggle: warnings for inconsistent router state | 🧪 | Both cases simulated |
 | English version of the messages | 🧪 | Only text changed; re-tested with a simulated router and GTK |
 | `mikrotik-base.rsc` on a freshly reset router | ⏳ | Same commands that work on the real router, but the full import on a clean device has not been tried |

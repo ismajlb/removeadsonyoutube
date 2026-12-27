@@ -1,0 +1,36 @@
+<svg width="760" height="250" viewBox="0 0 760 250" xmlns="http://www.w3.org/2000/svg" font-family="DejaVu Sans, Arial, Helvetica, sans-serif">
+  <defs><marker id="a3" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#475569"/></marker></defs>
+  <rect width="760" height="250" fill="#fafafa" rx="10"/>
+  <rect x="12" y="40" width="140" height="78" rx="8" fill="#fff" stroke="#94a3b8"/>
+  <text x="82" y="62" text-anchor="middle" font-size="10.5" font-weight="bold">Client</text>
+  <text x="82" y="80" text-anchor="middle" font-size="8.8">DNS from DHCP:</text>
+  <text x="82" y="94" text-anchor="middle" font-size="8.8">192.168.88.1</text>
+  <text x="82" y="110" text-anchor="middle" font-size="8.3" fill="#64748b">"youtube.com = ?"</text>
+  <line x1="152" y1="79" x2="208" y2="79" stroke="#475569" stroke-width="2" marker-end="url(#a3)"/>
+  <rect x="12" y="150" width="140" height="62" rx="8" fill="#fff" stroke="#fb923c" stroke-dasharray="4 3"/>
+  <text x="82" y="170" text-anchor="middle" font-size="9.3" font-weight="bold">Hard-coded DNS</text>
+  <text x="82" y="186" text-anchor="middle" font-size="8.6">e.g. 8.8.8.8:53</text>
+  <text x="82" y="201" text-anchor="middle" font-size="8.3" fill="#c2410c">NAT redirect → :53</text>
+  <path d="M152 180 C 185 180, 185 110, 208 100" fill="none" stroke="#fb923c" stroke-width="2" marker-end="url(#a3)"/>
+  <rect x="210" y="40" width="190" height="110" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+  <text x="305" y="62" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#075985">MikroTik DNS resolver</text>
+  <text x="222" y="84" font-size="9">1. adlist: domain on the list?</text>
+  <text x="222" y="102" font-size="9">2. cache (16 MiB)?</text>
+  <text x="222" y="120" font-size="9">3. ask the upstream</text>
+  <text x="222" y="140" font-size="8.4" fill="#475569">servers=10.2.0.1 · use-peer-dns=no</text>
+  <line x1="305" y1="150" x2="305" y2="186" stroke="#ef4444" stroke-width="2" marker-end="url(#a3)"/>
+  <rect x="230" y="188" width="150" height="44" rx="8" fill="#fef2f2" stroke="#ef4444"/>
+  <text x="305" y="206" text-anchor="middle" font-size="9.3" font-weight="bold" fill="#b91c1c">yes → 0.0.0.0</text>
+  <text x="305" y="222" text-anchor="middle" font-size="8.5">the ad does not load</text>
+  <path d="M400 95 C 460 95, 470 95, 520 95" fill="none" stroke="#7c3aed" stroke-width="7" stroke-linecap="round"/>
+  <text x="460" y="84" text-anchor="middle" font-size="8.8" fill="#5b21b6" font-weight="bold">tunnel</text>
+  <rect x="522" y="52" width="226" height="88" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+  <text x="635" y="74" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#5b21b6">Proton DNS 10.2.0.1</text>
+  <text x="635" y="94" text-anchor="middle" font-size="8.8">reachable only inside the tunnel</text>
+  <text x="635" y="112" text-anchor="middle" font-size="8.8">(connected route from 10.2.0.2/30)</text>
+  <text x="635" y="130" text-anchor="middle" font-size="8.8" fill="#16a34a" font-weight="bold">the ISP sees no queries</text>
+  <rect x="460" y="168" width="288" height="64" rx="8" fill="#fff" stroke="#e5e7eb"/>
+  <text x="472" y="188" font-size="8.8" font-weight="bold">Closing the side paths</text>
+  <text x="472" y="205" font-size="8.4">• The ISP's DNS servers (9.9.9.9, 1.1.1.1) are ignored</text>
+  <text x="472" y="221" font-size="8.4">• DNS-over-TLS (tcp/853) is rejected</text>
+</svg>
