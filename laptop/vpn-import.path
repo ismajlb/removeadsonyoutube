@@ -1,0 +1,10 @@
+[Unit]
+Description=VPN Toggle: importo automatikisht konfigurimet WireGuard nga ~/Downloads
+
+[Path]
+# cdo skedar i ri/i riemertuar ne Downloads (browseri shkarkon si .part dhe pastaj riemerton)
+PathChanged=%h/Downloads
+Unit=vpn-import.service
+
+[Install]
+WantedBy=default.target

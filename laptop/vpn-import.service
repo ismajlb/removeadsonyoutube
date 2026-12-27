@@ -1,0 +1,7 @@
+[Unit]
+Description=VPN Toggle: importo konfigurimet WireGuard nga ~/Downloads
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/sleep 2
+ExecStart=%h/.local/bin/vpn-import.sh

@@ -1,0 +1,11 @@
+# WireGuard configs contain PRIVATE KEYS - never commit them
+*.conf
+# router backups / exports may contain keys and passwords
+*.backup
+*.rsc.local
+config-*.rsc
+export*.rsc
+import.log
+removed/
+rejected/
+__pycache__/
