@@ -2,7 +2,7 @@
 
 Route a whole home LAN through **Proton VPN (WireGuard)** on a **MikroTik** router, and control it from an Ubuntu desktop with a one-click switch.
 
-> Full technical guide (diagrams, design decisions, tests, troubleshooting): [`docs/Proton-VPN-MikroTik-Guide.pdf`](docs/Proton-VPN-MikroTik-Guide.pdf)
+> Full guide with diagrams (quick start, how it works, everyday use, troubleshooting): [`docs/Proton-VPN-MikroTik-Guide.pdf`](docs/Proton-VPN-MikroTik-Guide.pdf)
 
 > **About the name:** YouTube shows no ads in Albania, so with an Albanian Proton server the whole LAN gets ad-free YouTube. That comes from the server's country, not from this project; the router adlist blocks regular ad domains but not YouTube's own ads.
 
@@ -85,7 +85,7 @@ Different router address or user? `export VPN_ROUTER=user@ip` before running the
 
 ## Status
 
-Tested on a MikroTik cAP ax (RouterOS 7.19.4) and Ubuntu with GNOME. `mikrotik-base.rsc` has not been tested yet on a freshly reset device. See table 9.7 of the guide for details.
+Tested on a MikroTik cAP ax (RouterOS 7.19.4) and Ubuntu with GNOME. What has been tested on real hardware and what only in simulation: [`TESTING.md`](TESTING.md).
 
 ## License
 
