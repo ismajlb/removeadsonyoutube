@@ -2,8 +2,10 @@
 # VPN Toggle for MikroTik (Proton)
 #  - ON/OFF switch
 #  - server list: profiles on the MikroTik + every WireGuard .conf in ~/Documents/mikrotik
-#    (a new server is imported automatically when you pick it)
-#  - Delete: removes the profile from the MikroTik and moves the .conf to ~/Documents/mikrotik/removed
+#    Selecting a server only selects it; nothing changes on the router.
+#  - Connect: connects to the selected server (a new one is imported first)
+#  - Delete: removes the selected server from the MikroTik and moves its .conf to
+#    ~/Documents/mikrotik/removed (not possible for the connected server)
 import gi, os, re, shutil, subprocess, threading, time, json, urllib.request
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk, GLib
@@ -240,13 +242,14 @@ class App(Gtk.Application):
         self.ip.add_css_class("dim-label")
 
         brow = Gtk.Box(spacing=8, homogeneous=True)
-        self.btn = Gtk.Button(label="Refresh")
-        self.btn.connect("clicked", lambda *_: self.refresh(force_ip=True))
+        self.conn_btn = Gtk.Button(label="Connect")
+        self.conn_btn.add_css_class("suggested-action")
+        self.conn_btn.connect("clicked", self.on_connect)
         self.del_btn = Gtk.Button(label="Delete")
         self.del_btn.connect("clicked", self.on_delete)
-        self.dir_btn = Gtk.Button(label="Folder")
-        self.dir_btn.connect("clicked", lambda *_: subprocess.Popen(["xdg-open", CONF_DIR]))
-        for b in (self.btn, self.del_btn, self.dir_btn):
+        self.btn = Gtk.Button(label="Refresh")
+        self.btn.connect("clicked", lambda *_: self.refresh(force_ip=True))
+        for b in (self.conn_btn, self.del_btn, self.btn):
             brow.append(b)
 
         for w in (row, crow, self.status, self.ip, brow):
@@ -265,10 +268,20 @@ class App(Gtk.Application):
 
     def set_busy(self, busy, text=None):
         self.busy = busy
-        for w in (self.sw, self.dd, self.btn, self.del_btn):
+        for w in (self.sw, self.dd, self.btn, self.del_btn, self.conn_btn):
             w.set_sensitive(not busy)
         if text:
             self.status.set_text(text)
+        if not busy:
+            self.update_buttons()
+
+    def update_buttons(self):
+        """Connect and Delete follow the selected server."""
+        e = self.selected()
+        connected = bool(e and e["profile"] and e["profile"] == self.active)
+        self.conn_btn.set_label("Connected" if connected else "Connect")
+        self.conn_btn.set_sensitive(bool(e) and not connected and not self.busy)
+        self.del_btn.set_sensitive(bool(e) and not connected and not self.busy)
 
     def auto_refresh(self):
         if not self.busy and not self.confirm_delete:
@@ -276,8 +289,11 @@ class App(Gtk.Application):
         return True
 
     def reset_delete(self):
+        if self.confirm_delete:                   # cancelled: put the normal status back
+            self.status.set_text(getattr(self, "last_status", ""))
         self.confirm_delete = False
         self.del_btn.set_label("Delete")
+        self.del_btn.remove_css_class("destructive-action")
         return False
 
     # ---------- user actions ----------
@@ -297,13 +313,13 @@ class App(Gtk.Application):
         return True
 
     def on_select(self, dd, _pspec):
-        # VPN on: switch to the selected server right away (import it first if it is new).
-        # VPN off: only select it; it connects when you turn the switch on.
+        # Selecting only selects: use Connect (or the switch) to connect, Delete to delete.
         self.reset_delete()
-        if self.busy or self.active == "off":
-            return
+        self.update_buttons()
+
+    def on_connect(self, _btn):
         e = self.selected()
-        if e and e["profile"] != self.active:
+        if e and not self.busy:
             self.connect_entry(e)
 
     def connect_entry(self, e):
@@ -331,11 +347,12 @@ class App(Gtk.Application):
         if not e or self.busy:
             return
         if e["profile"] and e["profile"] == self.active:
-            self.status.set_text("⚠️ This is the active server. Switch to another one or turn the VPN off, then delete it.")
+            self.status.set_text("⚠️ This is the connected server. Connect to another one or turn the VPN off, then delete it.")
             return
         if not self.confirm_delete:               # first click: ask for confirmation
             self.confirm_delete = True
             self.del_btn.set_label("Confirm")
+            self.del_btn.add_css_class("destructive-action")
             self.status.set_text(f"Click 'Confirm' to delete {e['label']}.")
             GLib.timeout_add_seconds(5, self.reset_delete)
             return
@@ -423,9 +440,11 @@ class App(Gtk.Application):
             rule_on = rule != "true"
             on = active != "off" and rule_on
             self.active = active if on else "off"
-            sel = next((i for i, e in enumerate(entries) if e["profile"] == active), None) if active != "off" else None
-            if sel is None and prev:                # keep the previous selection
+            sel = None
+            if prev:                                # keep what the user selected
                 sel = next((i for i, e in enumerate(entries) if e["conf"] == prev["conf"] and e["code"] == prev["code"]), None)
+            if sel is None and active != "off":     # first start, or it was deleted: the connected one
+                sel = next((i for i, e in enumerate(entries) if e["profile"] == active), None)
             if sel is None and not (0 <= self.dd.get_selected() < len(entries)):
                 sel = 0 if entries else None       # previous selection was deleted: take the first
             if sel is not None:
@@ -442,6 +461,7 @@ class App(Gtk.Application):
                 text = f"⚠️ {label} is up, but the VPN rule is disabled: traffic leaves without the VPN."
             else:
                 text = "🔴 VPN off"
+            self.last_status = text
             kind, msg = getattr(self, "pending", (None, None))
             if msg:
                 text = msg + "\n" + text
@@ -456,6 +476,9 @@ class App(Gtk.Application):
         self.set_busy(False, text)
         self.sw.set_sensitive(ok and len(self.entries) > 0)
         self.dd.set_sensitive(ok and len(self.entries) > 0)
+        if not ok:
+            self.conn_btn.set_sensitive(False)
+            self.del_btn.set_sensitive(False)
         if ipinfo is not None:
             self.ip.set_text(ipinfo)
             self.ip_time = time.monotonic()
