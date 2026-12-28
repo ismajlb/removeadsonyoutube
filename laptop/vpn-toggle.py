@@ -352,7 +352,9 @@ class App(Gtk.Application):
         for b in (self.conn_btn, self.del_btn, self.btn):
             brow.append(b)
 
-        self.devices = Gtk.Label(label="", xalign=0, wrap=True)
+        self.devices = Gtk.Label(label="", xalign=0, wrap=True, vexpand=True, valign=Gtk.Align.START)
+        self.dbtn = Gtk.Button(label="Refresh", halign=Gtk.Align.END)
+        self.dbtn.connect("clicked", lambda *_: self.refresh(force_ip=True))
 
         # One tab per job: Proton on the router, the laptop's home tunnel, the list of VPN devices
         def page(*widgets):
@@ -363,7 +365,7 @@ class App(Gtk.Application):
         stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
         stack.add_titled(page(row, crow, self.status, self.ip, brow), "proton", "Proton VPN")
         stack.add_titled(page(hrow, self.hstatus), "home", "Home tunnel")
-        stack.add_titled(page(self.devices), "devices", "Devices")
+        stack.add_titled(page(self.devices, self.dbtn), "devices", "Devices")
         box.append(Gtk.StackSwitcher(stack=stack, halign=Gtk.Align.CENTER))
         box.append(stack)
         self.win.set_child(box)
@@ -380,7 +382,7 @@ class App(Gtk.Application):
 
     def set_busy(self, busy, text=None):
         self.busy = busy
-        for w in (self.sw, self.dd, self.btn, self.del_btn, self.conn_btn):
+        for w in (self.sw, self.dd, self.btn, self.del_btn, self.conn_btn, self.dbtn):
             w.set_sensitive(not busy)
         if text:
             self.status.set_text(text)
