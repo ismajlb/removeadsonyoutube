@@ -6,6 +6,11 @@
 #  - Connect: connects to the selected server (a new one is imported first)
 #  - Delete: removes the selected server from the MikroTik and moves its .conf to
 #    ~/Documents/mikrotik/removed (not possible for the connected server)
+#  - Home tunnel: a separate switch for the Back To Home WireGuard connection on this
+#    laptop (NetworkManager). Only needed away from home; it is never switched on or off
+#    automatically.
+#  - VPN devices: every tunnel the router has (MikroTik -> Proton, and each Back To Home
+#    user such as the phone or this laptop), with the time of its last handshake.
 import gi, os, re, shutil, subprocess, threading, time, json, urllib.request
 # GTK 4's GPU renderer loads the graphics drivers (about 60 MB more RAM); this small window does not need it
 os.environ.setdefault("GSK_RENDERER", "cairo")
@@ -26,6 +31,8 @@ ICON_OFF = os.path.expanduser("~/.local/share/icons/vpn-off.svg")
 AUTO_REFRESH = 15   # seconds; 0 = manual refresh only
 IP_MAX_AGE = 60     # seconds; the public IP is re-read after every action, otherwise at most this often
 HANDSHAKE_WAIT = 8  # seconds to wait for the new tunnel after a switch
+HOME_TUNNEL = os.environ.get("VPN_HOME_TUNNEL", "bth-home")   # NetworkManager connection (Back To Home)
+ACTIVE_WINDOW = 180 # seconds; a tunnel with a handshake newer than this counts as connected
 
 # One SSH call returns: profiles (P:), peer public keys (K:), the active profile (A:)
 # and the state of the "VPN" rule (R:true = disabled, R:false = enabled)
@@ -38,6 +45,15 @@ STATUS_CMD = (
     ':if ([:len $a] = 0) do={:put "A:off"} else={'
     ':put ("A:" . [/interface wireguard get ($a->0) name])}; '
     ':put ("R:" . [/routing rule get [find comment="VPN"] disabled])'
+)
+
+# Every WireGuard peer on the router: interface | comment | last handshake (no keys are read).
+# on-error: a peer that never connected has no handshake, and one odd peer cannot break the list.
+DEVICES_CMD = (
+    ':foreach p in=[/interface wireguard peers find] do={:local h ""; '
+    ':do {:set h [/interface wireguard peers get $p last-handshake]} on-error={}; '
+    ':do {:put ("D:" . [/interface wireguard peers get $p interface] . "|" . '
+    '[/interface wireguard peers get $p comment] . "|" . $h)} on-error={}}'
 )
 
 NAMES = {"al": "Albania", "uk": "UK", "gb": "UK", "de": "Germany", "nl": "Netherlands",
@@ -193,6 +209,75 @@ def wait_handshake(prof, on_tick=None):
     return False
 
 
+def home_tunnel_state():
+    """'up', 'down', or None if the NetworkManager connection does not exist."""
+    try:
+        r = subprocess.run(["nmcli", "-t", "-f", "NAME,ACTIVE", "connection", "show"],
+                           capture_output=True, text=True, timeout=5)
+    except Exception:
+        return None
+    for line in r.stdout.splitlines():
+        name, _, active = line.rpartition(":")
+        if name.replace("\\:", ":") == HOME_TUNNEL:
+            return "up" if active == "yes" else "down"
+    return None
+
+
+def set_home_tunnel(up):
+    try:
+        r = subprocess.run(["nmcli", "connection", "up" if up else "down", HOME_TUNNEL],
+                           capture_output=True, text=True, timeout=40)
+        lines = [l for l in (r.stderr or r.stdout).splitlines() if l.strip()]
+        return r.returncode == 0, (lines[-1] if lines else "")
+    except Exception as e:
+        return False, str(e)
+
+
+def drop_shared_ssh():
+    """The path to the router changed: close the shared SSH connection so the next call starts fresh."""
+    try:
+        subprocess.run(SSH_BASE + MUX + ["-O", "exit", ROUTER], timeout=5, **QUIET)
+    except Exception:
+        pass
+
+
+def human_age(sec):
+    if sec is None:
+        return "never connected"
+    for unit, n in (("d", 86400), ("h", 3600), ("m", 60)):
+        if sec >= n:
+            return f"{sec // n}{unit} ago"
+    return f"{sec}s ago"
+
+
+def device_lines(out, active_profile, label):
+    """DEVICES_CMD output -> display lines: the MikroTik's Proton tunnel first, then each Back To Home user."""
+    proton, users, seen = None, [], False
+    for line in out.splitlines():
+        line = line.strip()
+        if not line.startswith("D:"):
+            continue
+        seen = True
+        iface, _, rest = line[2:].partition("|")
+        comment, _, hs = rest.partition("|")
+        age = handshake_age(hs) if hs.strip() else None
+        on = age is not None and age <= ACTIVE_WINDOW
+        dot = "🟢" if on else "⚪"
+        when = human_age(age) if on or age is None else "last seen " + human_age(age)
+        if iface.startswith("proton-"):
+            if iface == active_profile:
+                proton = f"{dot} MikroTik → Proton · {label} · {when}"
+        elif iface == "back-to-home-vpn":
+            user = comment.removeprefix("back-to-home-vpn").strip()
+            if user:                                # peers without a user name are RouterOS's own
+                users.append((user, f"{dot} {user} → home · {when}"))
+    if not seen:
+        return ["Could not read the device list from the MikroTik."]
+    lines = [proton or "⚪ MikroTik → Proton · off"]
+    lines += [t for _, t in sorted(users)]
+    return lines
+
+
 def run_add(conf, code):
     try:
         r = subprocess.run([ADD_SCRIPT, conf, code], capture_output=True, text=True, timeout=60)
@@ -211,18 +296,31 @@ class App(Gtk.Application):
         self.active = "off"
         self.confirm_delete = False
         self.ip_time = -IP_MAX_AGE  # when the public IP was last read (time.monotonic)
+        self.home_busy = False
+        self.home_msg = None
 
     def do_activate(self):
         if self.win:            # single instance
             self.win.present()
             return
 
-        self.win = Gtk.ApplicationWindow(application=self, title="Proton VPN")
-        self.win.set_default_size(380, 280)
+        self.win = Gtk.ApplicationWindow(application=self, title="VPN Toggle")
+        self.win.set_default_size(400, 300)
         self.win.set_resizable(False)
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14,
                       margin_top=24, margin_bottom=24, margin_start=24, margin_end=24)
+
+        # Home tunnel (Back To Home): independent of the Proton part below
+        hrow = Gtk.Box(spacing=12)
+        htitle = Gtk.Label(label="Home tunnel", xalign=0, hexpand=True)
+        htitle.add_css_class("title-3")
+        self.hsw = Gtk.Switch(valign=Gtk.Align.CENTER)
+        self.hsw_handler = self.hsw.connect("state-set", self.on_home_toggle)
+        hrow.append(htitle)
+        hrow.append(self.hsw)
+        self.hstatus = Gtk.Label(label="Checking...", xalign=0, wrap=True)
+        self.hstatus.add_css_class("dim-label")
 
         row = Gtk.Box(spacing=12)
         title = Gtk.Label(label="VPN (MikroTik)", xalign=0, hexpand=True)
@@ -254,8 +352,20 @@ class App(Gtk.Application):
         for b in (self.conn_btn, self.del_btn, self.btn):
             brow.append(b)
 
-        for w in (row, crow, self.status, self.ip, brow):
-            box.append(w)
+        self.devices = Gtk.Label(label="", xalign=0, wrap=True)
+
+        # One tab per job: Proton on the router, the laptop's home tunnel, the list of VPN devices
+        def page(*widgets):
+            b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+            for w in widgets:
+                b.append(w)
+            return b
+        stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        stack.add_titled(page(row, crow, self.status, self.ip, brow), "proton", "Proton VPN")
+        stack.add_titled(page(hrow, self.hstatus), "home", "Home tunnel")
+        stack.add_titled(page(self.devices), "devices", "Devices")
+        box.append(Gtk.StackSwitcher(stack=stack, halign=Gtk.Align.CENTER))
+        box.append(stack)
         self.win.set_child(box)
         self.win.present()
 
@@ -313,6 +423,45 @@ class App(Gtk.Application):
         self.sw.set_active(state)   # show the new position right away; the router confirms it after
         self.sw.handler_unblock(self.sw_handler)
         return True
+
+    def on_home_toggle(self, sw, state):
+        if self.home_busy:
+            return True
+        self.home_busy = True
+        self.hsw.set_sensitive(False)
+        self.hstatus.set_text("Connecting to home..." if state else "Disconnecting from home...")
+        def work():
+            ok, msg = set_home_tunnel(state)
+            drop_shared_ssh()
+            GLib.idle_add(self.home_done, ok, msg)
+        threading.Thread(target=work, daemon=True).start()
+        return True                 # the switch moves when NetworkManager confirms
+
+    def home_done(self, ok, msg):
+        self.home_busy = False
+        if not ok:
+            self.home_msg = f"⚠️ {msg or 'Could not change the home tunnel.'}"
+        self.apply_home(home_tunnel_state())
+        self.refresh(force_ip=True)               # the router may be reachable now (or not anymore)
+        return False
+
+    def apply_home(self, st):
+        on = st == "up"
+        self.hsw.handler_block(self.hsw_handler)
+        self.hsw.set_active(on)
+        self.hsw.set_state(on)
+        self.hsw.handler_unblock(self.hsw_handler)
+        self.hsw.set_sensitive(st is not None and not self.home_busy)
+        if st is None:
+            text = f"Not set up: no NetworkManager connection named '{HOME_TUNNEL}'."
+        elif on:
+            text = "🏠 Connected to home through Back To Home."
+        else:
+            text = "Off. Only needed when you are away from home."
+        if self.home_msg:
+            text = self.home_msg + "\n" + text
+            self.home_msg = None
+        self.hstatus.set_text(text)
 
     def on_select(self, dd, _pspec):
         # Selecting only selects: use Connect (or the switch) to connect, Delete to delete.
@@ -400,10 +549,11 @@ class App(Gtk.Application):
             t = threading.Thread(target=lambda: ip_box.update(v=fetch_ip()), daemon=True)
             t.start()
         code, out = ssh(STATUS_CMD)
+        devs = ssh(DEVICES_CMD)[1] if code == 0 else ""
         confs = scan_confs()
         if t:
             t.join(7)
-        GLib.idle_add(self.apply, code, out, confs, ip_box.get("v"))
+        GLib.idle_add(self.apply, code, out, confs, ip_box.get("v"), home_tunnel_state(), devs)
 
     def build_entries(self, profiles, keys, confs):
         entries, used = [], set()
@@ -421,7 +571,9 @@ class App(Gtk.Application):
         entries.sort(key=lambda e: e["label"])
         return entries
 
-    def apply(self, code, out, confs, ipinfo):
+    def apply(self, code, out, confs, ipinfo, home=None, devs=""):
+        if not self.home_busy:
+            self.apply_home(home)
         lines = [l.strip() for l in out.splitlines()]
         profiles = [l[2:] for l in lines if l.startswith("P:")]
         keys = dict(l[2:].split(" ", 1) for l in lines if l.startswith("K:") and " " in l)
@@ -455,6 +607,7 @@ class App(Gtk.Application):
             self.sw.set_state(on)
 
             label = next((e["label"] for e in entries if e["profile"] == active), active)
+            self.devices.set_text("\n".join(device_lines(devs, active if on else "off", label)))
             if on:
                 text = f"🟢 VPN on · {label}"
             elif active == "off" and rule == "false":
@@ -471,7 +624,9 @@ class App(Gtk.Application):
             set_dock_icon(on)
         else:
             self.sw.set_active(self.sw.get_state())
-            text = "⚠️ Cannot reach the MikroTik (SSH key?)"
+            self.devices.set_text("Unknown: the MikroTik cannot be reached.")
+            text = ("⚠️ Cannot reach the MikroTik. Away from home? Turn it on in the Home tunnel tab."
+                    if home == "down" else "⚠️ Cannot reach the MikroTik (SSH key?)")
         self.dd.handler_unblock(self.dd_handler)
         self.sw.handler_unblock(self.sw_handler)
 
