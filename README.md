@@ -16,7 +16,10 @@ Route a whole home LAN through **Proton VPN (WireGuard)** on a **MikroTik** rout
 - **One profile per server** (`proton-al-40`, `proton-de-253`, …) with `vpn-switch`, `vpn-on`, `vpn-off` scripts
 
 **Desktop (Ubuntu, GTK 4)**
-- **VPN Toggle** app: ON/OFF switch, server list, **Connect** and **Delete** buttons, public IP, dock icon turns green/red
+- **VPN Toggle** app with three tabs:
+  - **Proton VPN**: ON/OFF switch, server list, **Connect** and **Delete** buttons, public IP, dock icon turns green/red
+  - **Home tunnel**: a switch for this laptop's MikroTik **Back To Home** connection (`bth-home`), only needed away from home; never switched automatically
+  - **Devices**: every VPN tunnel the router has (MikroTik → Proton, and each Back To Home device such as a phone or this laptop) with its last handshake
 - Lists every profile on the router **and** every WireGuard `.conf` in `~/Documents/mikrotik`
 - Selecting a server changes nothing; **Connect** connects to it (importing it first if it is new), **Delete** removes it (with confirmation; not the connected one)
 - Fast: one shared SSH connection to the router (ControlMaster), shows "VPN on" as soon as the new tunnel has a handshake, and warns if a server does not answer
@@ -73,6 +76,8 @@ Different router address or user? `export VPN_ROUTER=user@ip` before running the
 ## Usage
 
 - Open **VPN Toggle**, select a server, click **Connect** (or flip the switch).
+- **Away from home:** open the **Home tunnel** tab and turn it on; the Proton VPN tab then reaches the router as usual. Turn it off again at home. Setting up Back To Home on the router, the phone and the laptop: [home-remote-access](https://github.com/ismajlb/home-remote-access).
+- **Devices** tab: which tunnels are up right now (🟢 = handshake in the last 3 minutes). It is refreshed together with the other tabs, every 15 seconds and on **Refresh**.
 - From a terminal:
   ```bash
   ssh admin@192.168.88.1 ':global vpnProfile "proton-al-40"; /system script run vpn-switch'

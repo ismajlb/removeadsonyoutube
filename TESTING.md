@@ -22,5 +22,8 @@ Real hardware: MikroTik cAP ax, RouterOS 7.19.4, Ubuntu (GNOME) laptop.
 | VPN Toggle: `cairo` renderer | ✅ | Measured on the laptop: 137 MB RSS with the default GPU renderer, 79 MB with `cairo` (PSS before: 50 MB) |
 | VPN Toggle: warnings for inconsistent router state | 🧪 | Both cases simulated |
 | English version of the messages | 🧪 | Only text changed; re-tested with a simulated router and GTK |
+| VPN Toggle: Home tunnel tab (`bth-home`) | ✅ | On a 4G hotspot: switch on → handshake, `ping 192.168.88.1`, SSH to the router, HTTPS after setting MTU 1280; Proton tab unaffected by switching it |
+| VPN Toggle: Devices tab | ✅ | MikroTik → Proton, phone and laptop listed with their last handshake; RouterOS's own unnamed peer hidden |
+| VPN Toggle: three tabs | ✅ | Proton VPN, Home tunnel and Devices on the real laptop; one refresh updates all three |
 | `mikrotik-base.rsc` on a freshly reset router | ⏳ | Same commands that work on the real router, but the full import on a clean device has not been tried |
 | DNS leak test with a non-Albanian server | ⏳ | Expected: DNS servers in that server's country |

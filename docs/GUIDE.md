@@ -37,7 +37,7 @@ Many ISP routers cannot run a VPN, and installing a VPN app on every phone, TV a
 | **Kill switch** | If the tunnel drops, devices lose internet instead of silently using your real IP. |
 | **No DNS leaks** | While the VPN is on, your ISP cannot see which websites you look up. |
 | **Adblock** | About 86,000 ad and tracker domains are blocked on the router, with or without the VPN. |
-| **Desktop app** | VPN Toggle on Ubuntu: ON/OFF switch, server list, Connect and Delete, public IP, green/red dock icon. |
+| **Desktop app** | VPN Toggle on Ubuntu, in three tabs: **Proton VPN** (ON/OFF switch, server list, Connect and Delete, public IP, green/red dock icon), **Home tunnel** (reach home from elsewhere through MikroTik Back To Home) and **Devices** (which VPN tunnels are up). |
 | **Auto-import** | Download a server config from Proton and it is added to the router by itself. |
 
 > [!TIP]
@@ -150,12 +150,18 @@ A **DNS leak** means the traffic is in the tunnel but the questions "where is yo
 *Figure 4. VPN Toggle. It never "remembers" the state: it always reads it from the router.*
 
 - **Select, then act.** Selecting a server in the list changes nothing. **Connect** connects to the selected server, **Delete** deletes it. So you can delete server 2 while connected to server 1.
-- **The router is the source of truth.** Every 15 seconds and after every action, the app reads the profiles, the active one and the "VPN" rule in one SSH call. Changes made in the terminal or in WebFig show up too.
+- **The router is the source of truth.** Every 15 seconds and after every action, the app reads the profiles, the active one and the "VPN" rule in one SSH call (and the device list in a second one). Changes made in the terminal or in WebFig show up too.
 - **Fast.** One SSH connection is opened and reused for 10 minutes, so a refresh takes a fraction of a second. If the router refused that, the app would quietly use normal SSH.
 - **Honest status.** After Connect it waits for the new tunnel's handshake before showing 🟢. No handshake within 8 seconds: it tells you the server may be down.
 - **Light.** The window is drawn without the GPU (GTK's `cairo` renderer), which saves about 40% of RAM (about 80 MB instead of 137 MB). Start it with `GSK_RENDERER=gl` to use the GPU anyway.
 - **Warnings for odd states,** e.g. the kill switch on with no profile active (the LAN has no internet). Turning the switch on fixes them.
 - **Names from your files.** Profiles are matched to the `.conf` files by the server's public key, so `proton-de-253` shows as **Germany #253**.
+
+The window has three tabs. Everything above is the **Proton VPN** tab; the other two:
+
+- **Home tunnel.** A switch for the laptop's own WireGuard connection to the router through MikroTik **Back To Home** (a NetworkManager connection named `bth-home`). It is only needed away from home, and only you switch it: the app never turns it on or off by itself. When the router cannot be reached and the tunnel is off, the Proton VPN tab says so. Setting it up: [home-remote-access](https://github.com/ismajlb/home-remote-access).
+- **Devices.** Every VPN tunnel the router has: the MikroTik's own tunnel to Proton, and each Back To Home device (phone, laptop, …) by its user name. 🟢 means a handshake in the last 3 minutes, ⚪ shows when it was last connected. Only names and handshake times are read, never keys.
+- **One refresh for all tabs.** Every 15 seconds and on **Refresh**, the app reads the Proton state and the device list (two commands over the shared SSH connection) and the state of `bth-home` (`nmcli`, on the laptop).
 
 ### 3.6 Auto-import
 
@@ -176,6 +182,8 @@ A **DNS leak** means the traffic is in the tunnel but the questions "where is yo
 | **Add a server** | Download its config from Proton; it appears in the list by itself. | See [Adding a server by hand](#adding-a-server-by-hand). |
 | **Remove a server** | Select it, click **Delete**, then **Confirm** within 5 s. Not possible for the connected server (the button is greyed out). | See [Removing a server by hand](#removing-a-server-by-hand). |
 | **See what is going on** | The status line, the public IP, the dock icon (green/red) | `/interface wireguard print` (active profile has `R`), `/log print where message~"VPN"` |
+| **Reach home when away** | **Home tunnel** tab → switch on; off again when you are back | `nmcli connection up bth-home` (`down` to stop) |
+| **See which VPN devices are connected** | **Devices** tab | `/interface wireguard peers print detail proplist=name,interface,comment,last-handshake` |
 
 The **Connect** button shows **Connected** when the selected server is the one in use.
 
@@ -332,7 +340,10 @@ Replace `proton-de-253` with your active profile. What has been tested on real h
 | Devices have no internet, the router does | Rule "VPN" on, no profile running (kill switch) | Turn the switch on in VPN Toggle, or `vpn-on` / `vpn-off`. |
 | `ping 8.8.8.8` works, websites do not | DNS | `dig @192.168.88.1 wikipedia.org +short`. No answer: check `/ip dns print` (VPN on: `10.2.0.1`) and that the tunnel is up. |
 | App: *No handshake from … yet* | That server is down, or its config was revoked at Proton | Connect to another server. If it keeps happening, download a fresh config. |
-| App: *Cannot reach the MikroTik* | SSH without a key, or the laptop is on another network | `ssh -o BatchMode=yes admin@192.168.88.1 ":put ok"` must print `ok`; else redo quick-start step 2. |
+| App: *Cannot reach the MikroTik* | SSH without a key, or the laptop is on another network | `ssh -o BatchMode=yes admin@192.168.88.1 ":put ok"` must print `ok`; else redo quick-start step 2. Away from home: turn on the **Home tunnel** tab first. |
+| Home tunnel on **at home**: no internet on the laptop | Two tunnels inside each other (Back To Home inside Proton); big packets no longer fit | Turn the Home tunnel off. It is only for when you are away. |
+| Away, Home tunnel on: ping and DNS work, websites do not load | MTU too big for the mobile or hotel network | `nmcli connection modify bth-home wireguard.mtu 1280`, then turn the tunnel off and on. See [home-remote-access](https://github.com/ismajlb/home-remote-access). |
+| Home tunnel tab: *Not set up* | No NetworkManager connection named `bth-home` | Create it as in [home-remote-access](https://github.com/ismajlb/home-remote-access), or set `VPN_HOME_TUNNEL` to your connection's name. |
 | **Delete** is greyed out | The selected server is the connected one | Connect to another server or turn the VPN off first. |
 | A download is not imported, no `import.log` | The watcher is not running | `systemctl --user status vpn-import.path`; run `install-laptop.sh` again (it must show `1/6 … 6/6`). |
 | Import: *PRIV not found* | An OpenVPN (`.ovpn`) file, or an incomplete download | Download the **WireGuard** config at Proton. |
@@ -417,6 +428,8 @@ cd ../mikrotik && scp mikrotik-scripts.rsc admin@192.168.88.1: \
 | `ssh -o ControlPath=~/.ssh/cm-vpntoggle-%C -O check admin@192.168.88.1` | Is the app's shared SSH connection open |
 | `ps -o rss,cmd -p "$(pgrep -f vpn-toggle.py)"` | RAM used by the app (KB) |
 | `pkill -f vpn-toggle.py` | Close the app |
+| `nmcli connection up bth-home` / `down` | Home tunnel on / off |
+| `nmcli -g wireguard.mtu connection show bth-home` | Home tunnel MTU (should be 1280) |
 | `ssh-keygen -R 192.168.88.1` | After replacing the router |
 
 ### Glossary
