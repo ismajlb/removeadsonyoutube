@@ -37,7 +37,7 @@ Many ISP routers cannot run a VPN, and installing a VPN app on every phone, TV a
 | **Kill switch** | If the tunnel drops, devices lose internet instead of silently using your real IP. |
 | **No DNS leaks** | While the VPN is on, your ISP cannot see which websites you look up. |
 | **Adblock** | About 86,000 ad and tracker domains are blocked on the router, with or without the VPN. |
-| **Desktop app** | VPN Toggle on Ubuntu, in three tabs: **Proton VPN** (ON/OFF switch, server list, Connect and Delete, public IP, green/red dock icon), **Home tunnel** (reach home from elsewhere through MikroTik Back To Home) and **Devices** (which VPN tunnels are up). |
+| **Desktop app** | VPN Toggle on Ubuntu, in three tabs: **Proton VPN** (ON/OFF switch, server list, Connect and Delete, public IP, three-state dock icon), **Home tunnel** (reach home from elsewhere through MikroTik Back To Home) and **Devices** (which VPN tunnels are up). |
 | **Auto-import** | Download a server config from Proton and it is added to the router by itself. |
 
 > [!TIP]
@@ -153,6 +153,10 @@ A **DNS leak** means the traffic is in the tunnel but the questions "where is yo
 - **The router is the source of truth.** Every 15 seconds and after every action, the app reads the profiles, the active one and the "VPN" rule in one SSH call (and the device list in a second one). Changes made in the terminal or in WebFig show up too.
 - **Fast.** One SSH connection is opened and reused for 10 minutes, so a refresh takes a fraction of a second. If the router refused that, the app would quietly use normal SSH.
 - **Honest status.** After Connect it waits for the new tunnel's handshake before showing 🟢. No handshake within 8 seconds: it tells you the server may be down.
+- **The dock icon has three states**, so it never shows a stale "on" when you are away:
+  - 🟢 **green** — the router is reachable and Proton is on, so traffic exits through Proton (you are on the MikroTik network at home).
+  - 🏠 **house** — the Home tunnel is on: your laptop reaches home from elsewhere. It stays house even if Proton is on at the router, because Back To Home traffic exits on the home IP, not through Proton.
+  - 🔴 **red** — neither: the VPN is off, or the router cannot be reached (away from home with the Home tunnel off). When a status read fails, the icon drops to red at once rather than holding the last green.
 - **Light.** The window is drawn without the GPU (GTK's `cairo` renderer), which saves about 40% of RAM (about 80 MB instead of 137 MB). Start it with `GSK_RENDERER=gl` to use the GPU anyway.
 - **Warnings for odd states,** e.g. the kill switch on with no profile active (the LAN has no internet). Turning the switch on fixes them.
 - **Names from your files.** Profiles are matched to the `.conf` files by the server's public key, so `proton-de-253` shows as **Germany #253**.
@@ -181,7 +185,7 @@ The window has three tabs. Everything above is the **Proton VPN** tab; the other
 | **Use another server** | Select it, click **Connect**. With the VPN on, it switches in 3–5 s; the kill switch protects traffic meanwhile. | `ssh admin@192.168.88.1 ':global vpnProfile "proton-de-253"; /system script run vpn-switch'` |
 | **Add a server** | Download its config from Proton; it appears in the list by itself. | See [Adding a server by hand](#adding-a-server-by-hand). |
 | **Remove a server** | Select it, click **Delete**, then **Confirm** within 5 s. Not possible for the connected server (the button is greyed out). | See [Removing a server by hand](#removing-a-server-by-hand). |
-| **See what is going on** | The status line, the public IP, the dock icon (green/red) | `/interface wireguard print` (active profile has `R`), `/log print where message~"VPN"` |
+| **See what is going on** | The status line, the public IP, the dock icon (green / house / red) | `/interface wireguard print` (active profile has `R`), `/log print where message~"VPN"` |
 | **Reach home when away** | **Home tunnel** tab → switch on; off again when you are back | `nmcli connection up bth-home` (`down` to stop) |
 | **See which VPN devices are connected** | **Devices** tab | `/interface wireguard peers print detail proplist=name,interface,comment,last-handshake` |
 

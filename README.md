@@ -17,7 +17,7 @@ Route a whole home LAN through **Proton VPN (WireGuard)** on a **MikroTik** rout
 
 **Desktop (Ubuntu, GTK 4)**
 - **VPN Toggle** app with three tabs:
-  - **Proton VPN**: ON/OFF switch, server list, **Connect** and **Delete** buttons, public IP, dock icon turns green/red
+  - **Proton VPN**: ON/OFF switch, server list, **Connect** and **Delete** buttons, public IP, and a three-state dock icon (green = exiting through Proton, house = Back To Home up, red = off or router unreachable)
   - **Home tunnel**: a switch for this laptop's MikroTik **Back To Home** connection (`bth-home`), only needed away from home; never switched automatically
   - **Devices**: every VPN tunnel the router has (MikroTik → Proton, and each Back To Home device such as a phone or this laptop) with its last handshake
 - Lists every profile on the router **and** every WireGuard `.conf` in `~/Documents/mikrotik`
