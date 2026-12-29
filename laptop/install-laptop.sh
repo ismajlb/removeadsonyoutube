@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-need=(vpn-toggle.py add-vpn-profile.sh vpn-import.sh vpn-import.path vpn-import.service vpn-on.svg vpn-off.svg)
+need=(vpn-toggle.py add-vpn-profile.sh vpn-import.sh vpn-import.path vpn-import.service vpn-on.svg vpn-off.svg vpn-home.svg)
 for f in "${need[@]}"; do
   [ -f "$f" ] || { echo "Missing file: $f (get it from the repo, or from the PDF's Attachments panel)"; exit 1; }
 done
@@ -24,7 +24,7 @@ install -m 755 vpn-import.sh ~/.local/bin/vpn-import.sh
 
 echo "3/6 Copying icons to ~/.local/share/icons"
 mkdir -p ~/.local/share/icons
-install -m 644 vpn-on.svg vpn-off.svg ~/.local/share/icons/
+install -m 644 vpn-on.svg vpn-off.svg vpn-home.svg ~/.local/share/icons/
 
 echo "4/6 Creating the launcher"
 mkdir -p ~/.local/share/applications

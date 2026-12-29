@@ -28,6 +28,7 @@ ADD_SCRIPT = os.path.expanduser("~/.local/bin/add-vpn-profile.sh")
 DESKTOP = os.path.expanduser("~/.local/share/applications/vpn-toggle.desktop")
 ICON_ON = os.path.expanduser("~/.local/share/icons/vpn-on.svg")
 ICON_OFF = os.path.expanduser("~/.local/share/icons/vpn-off.svg")
+ICON_HOME = os.path.expanduser("~/.local/share/icons/vpn-home.svg")
 AUTO_REFRESH = 15   # seconds; 0 = manual refresh only
 IP_MAX_AGE = 60     # seconds; the public IP is re-read after every action, otherwise at most this often
 HANDSHAKE_WAIT = 8  # seconds to wait for the new tunnel after a switch
@@ -115,8 +116,10 @@ def scan_confs():
     return out
 
 
-def set_dock_icon(on):
-    want = "Icon=" + (ICON_ON if on else ICON_OFF)
+def set_dock_icon(state):
+    # "on" = green (exiting through Proton), "home" = Back To Home up, "off"/other = red
+    icon = {"on": ICON_ON, "home": ICON_HOME}.get(state, ICON_OFF)
+    want = "Icon=" + icon
     try:
         with open(DESKTOP) as f:
             lines = f.read().splitlines()
@@ -582,6 +585,7 @@ class App(Gtk.Application):
         active = next((l[2:] for l in lines if l.startswith("A:")), None)
         rule = next((l[2:] for l in lines if l.startswith("R:")), None)   # "true" = rule disabled
         ok = code == 0 and active is not None
+        on = False                      # Proton confirmed on (only set in the reachable branch)
 
         self.sw.handler_block(self.sw_handler)
         self.dd.handler_block(self.dd_handler)
@@ -623,7 +627,6 @@ class App(Gtk.Application):
             if msg:
                 text = msg + "\n" + text
             self.pending = (None, None)
-            set_dock_icon(on)
         else:
             self.sw.set_active(self.sw.get_state())
             self.devices.set_text("Unknown: the MikroTik cannot be reached.")
@@ -631,6 +634,12 @@ class App(Gtk.Application):
                     if home == "down" else "⚠️ Cannot reach the MikroTik (SSH key?)")
         self.dd.handler_unblock(self.dd_handler)
         self.sw.handler_unblock(self.sw_handler)
+
+        # Dock icon: Home tunnel up -> house (your laptop reaches home but exits on the home IP, not Proton);
+        # else green only when the router is reachable and Proton is on; otherwise red. Never a stale green:
+        # when the router cannot be reached, "on" stays False, so the icon drops to red at once.
+        if not self.home_busy:
+            set_dock_icon("home" if home == "up" else ("on" if on else "off"))
 
         self.set_busy(False, text)
         self.sw.set_sensitive(ok and len(self.entries) > 0)
