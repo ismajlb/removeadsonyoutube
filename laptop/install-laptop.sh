@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-need=(vpn-toggle.py add-vpn-profile.sh vpn-import.sh vpn-import.path vpn-import.service vpn-on.svg vpn-off.svg vpn-home.svg)
+need=(vpn-toggle.py vpn-tray.py add-vpn-profile.sh vpn-import.sh vpn-import.path vpn-import.service vpn-on.svg vpn-off.svg vpn-home.svg vpn-app.svg)
 for f in "${need[@]}"; do
   [ -f "$f" ] || { echo "Missing file: $f (get it from the repo, or from the PDF's Attachments panel)"; exit 1; }
 done
@@ -19,12 +19,13 @@ fi
 echo "2/6 Copying programs to ~/.local/bin"
 mkdir -p ~/.local/bin ~/Documents/mikrotik
 install -m 755 vpn-toggle.py ~/.local/bin/vpn-toggle.py
+install -m 755 vpn-tray.py ~/.local/bin/vpn-tray.py
 install -m 755 add-vpn-profile.sh ~/.local/bin/add-vpn-profile.sh
 install -m 755 vpn-import.sh ~/.local/bin/vpn-import.sh
 
 echo "3/6 Copying icons to ~/.local/share/icons"
 mkdir -p ~/.local/share/icons
-install -m 644 vpn-on.svg vpn-off.svg vpn-home.svg ~/.local/share/icons/
+install -m 644 vpn-on.svg vpn-off.svg vpn-home.svg vpn-app.svg ~/.local/share/icons/
 
 echo "4/6 Creating the launcher"
 mkdir -p ~/.local/share/applications
@@ -32,7 +33,7 @@ cat > ~/.local/share/applications/vpn-toggle.desktop <<EOF
 [Desktop Entry]
 Name=VPN Toggle
 Exec=python3 $HOME/.local/bin/vpn-toggle.py
-Icon=$HOME/.local/share/icons/vpn-on.svg
+Icon=$HOME/.local/share/icons/vpn-app.svg
 Type=Application
 Terminal=false
 StartupWMClass=com.mali.vpntoggle
@@ -57,6 +58,19 @@ if ssh -o BatchMode=yes -o ConnectTimeout=5 "${VPN_ROUTER:-admin@192.168.88.1}" 
 else
   echo "    WARNING: passwordless SSH does not work yet. See chapter 6, step B (SSH key)."
 fi
+
+mkdir -p ~/.config/autostart
+cat > ~/.config/autostart/com.mali.vpntray.desktop <<EOF
+[Desktop Entry]
+Name=VPN Toggle tray
+Exec=python3 $HOME/.local/bin/vpn-tray.py
+Icon=$HOME/.local/share/icons/vpn-off.svg
+Type=Application
+Terminal=false
+X-GNOME-Autostart-enabled=true
+EOF
+pkill -f vpn-tray.py 2>/dev/null || true
+nohup python3 ~/.local/bin/vpn-tray.py >/dev/null 2>&1 &
 
 pkill -f vpn-toggle.py 2>/dev/null || true
 echo
