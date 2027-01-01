@@ -11,11 +11,80 @@
 #    automatically.
 #  - VPN devices: every tunnel the router has (MikroTik -> Proton, and each Back To Home
 #    user such as the phone or this laptop), with the time of its last handshake.
-import gi, os, re, shutil, subprocess, threading, time, json, urllib.request
+import gi, os, re, shutil, subprocess, threading, time, json, socket, urllib.request
 # GTK 4's GPU renderer loads the graphics drivers (about 60 MB more RAM); this small window does not need it
 os.environ.setdefault("GSK_RENDERER", "cairo")
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gtk, GLib
+from gi.repository import Gtk, Gdk, GLib
+
+# Light glass look. Design only: every widget, text and action is the same as before.
+# Colours are set explicitly, so the window stays readable with a dark system theme too.
+GLASS_CSS = """
+window.glass { background-image: linear-gradient(135deg, #cfe3f7 0%, #e7dcf7 55%, #d6f1e6 100%); color: #1c2433; }
+window.glass label { color: #1c2433; }
+window.glass label.dim-label { color: #4a5568; opacity: 1; }
+window.glass image, window.glass arrow { color: #4a5568; }
+window.glass label.title-3 { font-weight: 600; }
+window.glass .glass-card { background-color: rgba(255,255,255,0.55); border: 1px solid rgba(255,255,255,0.95);
+  border-radius: 14px; padding: 12px 14px; box-shadow: 0 6px 20px rgba(31,45,80,0.10); }
+window.glass .glass-card.st-on { background-color: rgba(234,243,222,0.85); border-color: rgba(59,109,17,0.30); }
+window.glass .glass-card.st-on label { color: #27500A; }
+window.glass .glass-card.st-off { background-color: rgba(252,235,235,0.85); border-color: rgba(163,45,45,0.28); }
+window.glass .glass-card.st-off label { color: #791F1F; }
+window.glass .glass-card.st-warn { background-color: rgba(250,238,218,0.90); border-color: rgba(133,79,11,0.30); }
+window.glass .glass-card.st-warn label { color: #633806; }
+window.glass .glass-card.st-home { background-color: rgba(225,245,238,0.85); border-color: rgba(15,110,86,0.32); }
+window.glass .glass-card.st-home label { color: #085041; }
+window.glass button { background-image: none; background-color: rgba(255,255,255,0.70); border: 1px solid rgba(255,255,255,0.95);
+  border-radius: 10px; box-shadow: 0 2px 6px rgba(31,45,80,0.08); min-height: 30px; }
+window.glass button:hover { background-color: rgba(255,255,255,0.92); }
+window.glass button:disabled { background-color: rgba(255,255,255,0.40); box-shadow: none; }
+window.glass button:disabled label { color: rgba(28,36,51,0.45); }
+window.glass button.suggested-action { background-color: rgba(29,158,117,0.90); border-color: rgba(15,110,86,0.45); }
+window.glass button.suggested-action:hover { background-color: rgba(15,110,86,0.95); }
+window.glass button.suggested-action label { color: #ffffff; }
+window.glass button.suggested-action:disabled { background-color: rgba(29,158,117,0.35); }
+window.glass button.suggested-action:disabled label { color: rgba(255,255,255,0.85); }
+window.glass button.destructive-action { background-color: rgba(226,75,74,0.90); border-color: rgba(163,45,45,0.45); }
+window.glass button.destructive-action label { color: #ffffff; }
+window.glass stackswitcher { background-color: rgba(255,255,255,0.35); border-radius: 12px; padding: 3px; }
+window.glass stackswitcher button { background-color: transparent; border-color: transparent; box-shadow: none; padding: 2px 12px; }
+window.glass stackswitcher button label { color: #4a5568; }
+window.glass stackswitcher button:checked { background-color: rgba(255,255,255,0.85); box-shadow: 0 2px 6px rgba(31,45,80,0.10); }
+window.glass stackswitcher button:checked label { color: #1c2433; font-weight: 600; }
+window.glass switch { background-image: none; background-color: rgba(28,36,51,0.20); border: none; }
+window.glass switch:checked { background-color: #1D9E75; }
+window.glass switch slider { background-image: none; background-color: #ffffff; border: none; box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
+window.glass popover > contents { background-color: rgba(255,255,255,0.98); border-radius: 12px; }
+window.glass popover row:selected { background-color: rgba(29,158,117,0.15); }
+"""
+
+
+def load_css():
+    prov = Gtk.CssProvider()
+    if hasattr(prov, "load_from_string"):       # GTK 4.12 and newer
+        prov.load_from_string(GLASS_CSS)
+    else:
+        prov.load_from_data(GLASS_CSS, -1)
+    Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), prov,
+                                              Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+
+def glass_card(*widgets, spacing=8):
+    """A light glass card holding the given widgets (look only)."""
+    b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing)
+    b.add_css_class("glass-card")
+    for w in widgets:
+        b.append(w)
+    return b
+
+
+def set_card_state(card, state):
+    """Colour a card by state: on / off / warn / home, or None for plain glass."""
+    for c in ("st-on", "st-off", "st-warn", "st-home"):
+        card.remove_css_class(c)
+    if state:
+        card.add_css_class("st-" + state)
 
 ROUTER = os.environ.get("VPN_ROUTER", "admin@192.168.88.1")
 SSH_BASE = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5"]
@@ -29,6 +98,8 @@ DESKTOP = os.path.expanduser("~/.local/share/applications/vpn-toggle.desktop")
 ICON_ON = os.path.expanduser("~/.local/share/icons/vpn-on.svg")
 ICON_OFF = os.path.expanduser("~/.local/share/icons/vpn-off.svg")
 ICON_HOME = os.path.expanduser("~/.local/share/icons/vpn-home.svg")
+STATE_FILE = os.path.expanduser("~/.cache/vpn-toggle/state")   # read by the tray helper (vpn-tray.py)
+TRAY = os.path.expanduser("~/.local/bin/vpn-tray.py")
 AUTO_REFRESH = 15   # seconds; 0 = manual refresh only
 IP_MAX_AGE = 60     # seconds; the public IP is re-read after every action, otherwise at most this often
 HANDSHAKE_WAIT = 8  # seconds to wait for the new tunnel after a switch
@@ -117,16 +188,25 @@ def scan_confs():
 
 
 def set_dock_icon(state):
-    # "on" = green (exiting through Proton), "home" = Back To Home up, "off"/other = red
-    icon = {"on": ICON_ON, "home": ICON_HOME}.get(state, ICON_OFF)
-    want = "Icon=" + icon
+    # The live indicator is the tray (vpn-tray.py), which updates instantly. We only write the
+    # state here; rewriting the .desktop Icon= was unreliable because GNOME caches the dock icon.
+    state = state if state in ("on", "home", "off") else "off"
     try:
-        with open(DESKTOP) as f:
-            lines = f.read().splitlines()
-        new = [want if l.startswith("Icon=") else l for l in lines]
-        if new != lines:
-            with open(DESKTOP, "w") as f:
-                f.write("\n".join(new) + "\n")
+        os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
+        tmp = STATE_FILE + ".tmp"
+        with open(tmp, "w") as f:
+            f.write(state)
+        os.replace(tmp, STATE_FILE)
+    except OSError:
+        pass
+
+
+def ensure_tray():
+    # Start the tray helper if it is not already running (autostart also starts it at login).
+    try:
+        if subprocess.run(["pgrep", "-f", "vpn-tray.py"], capture_output=True).returncode == 0:
+            return
+        subprocess.Popen(["python3", TRAY], start_new_session=True)
     except OSError:
         pass
 
@@ -155,6 +235,17 @@ def _run(opts, cmd):
     r = subprocess.run(SSH_BASE + opts + [ROUTER, cmd], stdin=subprocess.DEVNULL,
                        capture_output=True, text=True, timeout=25)
     return r.returncode, r.stdout.strip()
+
+
+def router_reachable(timeout=2):
+    """A quick TCP probe to the router's SSH port. When away with no tunnel, this fails in <=2s,
+    so a refresh does not wait on several SSH connect timeouts (which stack to tens of seconds)."""
+    host = ROUTER.split("@")[-1].split(":")[0]
+    try:
+        socket.create_connection((host, 22), timeout=timeout).close()
+        return True
+    except OSError:
+        return False
 
 
 def ssh(cmd):
@@ -303,11 +394,14 @@ class App(Gtk.Application):
         self.home_msg = None
 
     def do_activate(self):
+        ensure_tray()
         if self.win:            # single instance
             self.win.present()
             return
 
+        load_css()
         self.win = Gtk.ApplicationWindow(application=self, title="VPN Toggle")
+        self.win.add_css_class("glass")
         self.win.set_default_size(400, 300)
         self.win.set_resizable(False)
 
@@ -366,9 +460,11 @@ class App(Gtk.Application):
                 b.append(w)
             return b
         stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
-        stack.add_titled(page(row, crow, self.status, self.ip, brow), "proton", "Proton VPN")
-        stack.add_titled(page(hrow, self.hstatus), "home", "Home tunnel")
-        stack.add_titled(page(self.devices, self.dbtn), "devices", "Devices")
+        self.status_card = glass_card(self.status, self.ip, spacing=4)
+        self.home_card = glass_card(hrow, self.hstatus)
+        stack.add_titled(page(self.status_card, glass_card(row, crow), brow), "proton", "Proton VPN")
+        stack.add_titled(page(self.home_card), "home", "Home tunnel")
+        stack.add_titled(page(glass_card(self.devices), self.dbtn), "devices", "Devices")
         box.append(Gtk.StackSwitcher(stack=stack, halign=Gtk.Align.CENTER))
         box.append(stack)
         self.win.set_child(box)
@@ -467,6 +563,7 @@ class App(Gtk.Application):
             text = self.home_msg + "\n" + text
             self.home_msg = None
         self.hstatus.set_text(text)
+        set_card_state(self.home_card, "home" if on else None)
 
     def on_select(self, dd, _pspec):
         # Selecting only selects: use Connect (or the switch) to connect, Delete to delete.
@@ -553,8 +650,11 @@ class App(Gtk.Application):
         if force_ip or time.monotonic() - self.ip_time > IP_MAX_AGE:
             t = threading.Thread(target=lambda: ip_box.update(v=fetch_ip()), daemon=True)
             t.start()
-        code, out = ssh(STATUS_CMD)
-        devs = ssh(DEVICES_CMD)[1] if code == 0 else ""
+        if router_reachable():
+            code, out = ssh(STATUS_CMD)
+            devs = ssh(DEVICES_CMD)[1] if code == 0 else ""
+        else:
+            code, out, devs = 1, "", ""   # unreachable: skip SSH, report at once (no long timeouts)
         confs = scan_confs()
         if t:
             t.join(7)
@@ -642,6 +742,7 @@ class App(Gtk.Application):
             set_dock_icon("home" if home == "up" else ("on" if on else "off"))
 
         self.set_busy(False, text)
+        set_card_state(self.status_card, "on" if on else ("off" if ok and text.endswith("🔴 VPN off") else "warn"))
         self.sw.set_sensitive(ok and len(self.entries) > 0)
         self.dd.set_sensitive(ok and len(self.entries) > 0)
         if not ok:
